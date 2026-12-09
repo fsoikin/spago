@@ -12,6 +12,7 @@ import Test.Spec (Spec)
 import Test.Spec as Spec
 import Test.Spec.Assertions as Assert
 import Test.Spec.Assertions (shouldReturn)
+import Test.Spec.Assertions.String (shouldContain)
 
 spec :: CommandLocks -> Spec Unit
 spec locks = Spec.parallel $ Spec.around (withBuildLock locks) do
@@ -29,6 +30,21 @@ spec locks = Spec.parallel $ Spec.around (withBuildLock locks) do
           FS.exists (dir </> "spago.lock") `shouldReturn` false
           bundles <- FS.ls (dir </> "bundles")
           Array.length bundles `shouldEqual` 1
+
+    Spec.it "adds packages from #from directives" \{ spago, fixture, testCwd } -> do
+      FS.copyTree { src: fixture "script/from", dst: testCwd </> "." }
+      spago [ "script", "From.purs" ] >>= shouldBeSuccessOutput (fixture "script/from-output.txt")
+
+    Spec.it "reports packages missing from the package set" \{ spago, fixture, testCwd } -> do
+      FS.copyTree { src: fixture "script/from-missing", dst: testCwd </> "." }
+      result <- spago [ "script", "Bad.purs" ]
+      let stderr = either _.stderr _.stderr result
+      isLeft result `shouldEqual` true
+      stderr `shouldContain` "Bad.purs"
+      stderr `shouldContain` "line 4"
+      stderr `shouldContain` "ordered-collectionz"
+      stderr `shouldContain` "is not in package set"
+      stderr `shouldContain` "Did you mean ordered-collections"
 
 findScratchDir :: LocalPath -> Aff (Maybe GlobalPath)
 findScratchDir scriptPath = do

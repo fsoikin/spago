@@ -205,12 +205,17 @@ prepare { file } = do
   { purs } <- ask
   let
     packageName = unsafeFromRight $ PackageName.parse "script"
-    coreConfig = Init.defaultConfig
+    baseConfig = Init.defaultConfig
       { name: packageName
       , withWorkspace: Just { setVersion: Just packageSetVersion }
       , testModuleName: "Test.Main"
       }
-    packageConfig = unsafeFromJust coreConfig.package
+    basePackage = unsafeFromJust baseConfig.package
+    depsFromSource = unwrap basePackage.dependencies `Map.union` Map.fromFoldable do
+      dep <- script.dependencies
+      pure $ dep.package /\ Nothing
+    packageConfig = basePackage { dependencies = Config.Dependencies depsFromSource }
+    coreConfig = baseConfig { package = Just packageConfig }
     workspacePackage =
       { path: scriptWorkspaceRoot </> ""
       , package: packageConfig
@@ -227,6 +232,30 @@ prepare { file } = do
     , doc: Nothing
     , eitherLockfile: Left "no lockfile: synthetic script workspace"
     }
+
+  let
+    packageMap = case workspace.packageSet.buildType of
+      Config.PackageSetBuild _ packages -> packages
+      Config.RegistrySolverBuild packages -> packages
+    missingPackages = script.dependencies # Array.filter \dep -> not Map.member dep.package packageMap
+
+  unless (Array.null missingPackages) do
+    let
+      allPackages :: Array PackageName
+      allPackages = packageMap # Map.keys # Set.toUnfoldable
+      errors = missingPackages <#> \dep ->
+        let
+          suggestions = typoSuggestions PackageName.print dep.package allPackages
+          suggestionText = case suggestions of
+            [] -> ""
+            _ -> " Did you mean " <> String.joinWith " or " (PackageName.print <$> suggestions) <> "?"
+        in
+          "line " <> show dep.line <> ": package `" <> PackageName.print dep.package
+            <> "` is not in package set "
+            <> Version.print packageSetVersion
+            <> "."
+            <> suggestionText
+    die ([ "In script " <> Path.quote entryPointPath <> ":" ] <> errors)
 
   hash <- hashBuild
     { packageSet: packageSetVersion

@@ -67,8 +67,9 @@ spec = Spec.describe "Script.Source" do
         , "import Data.Map as Map -- #from: ordered-collections"
         , "main = pure unit"
         ]
-    input `shouldSucceedWith` \source ->
-      (source.dependencies <#> PackageName.print) `shouldEqual` [ "ordered-collections" ]
+    input `shouldSucceedWith` \source -> do
+      (source.dependencies <#> _.package <#> PackageName.print) `shouldEqual` [ "ordered-collections" ]
+      (source.dependencies <#> _.line) `shouldEqual` [ 2 ]
 
   Spec.it "ignores from directives outside import lines" do
     let
@@ -88,7 +89,7 @@ spec = Spec.describe "Script.Source" do
         , "main = pure unit"
         ]
     input `shouldSucceedWith` \source ->
-      (source.dependencies <#> PackageName.print) `shouldEqual` [ "ordered-collections" ]
+      (source.dependencies <#> _.package <#> PackageName.print) `shouldEqual` [ "ordered-collections" ]
 
   Spec.it "rejects an invalid package name" do
     let

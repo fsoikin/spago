@@ -15,7 +15,7 @@ type ScriptSource =
   { moduleName :: String
   , body :: String
   , includes :: Array String
-  , dependencies :: Array PackageName
+  , dependencies :: Array { package :: PackageName, line :: Int }
   }
 
 parseScript :: String -> Either (Array String) ScriptSource
@@ -30,7 +30,11 @@ parseScript input = do
     errors = includeResult.errors <> checkMain moduleName body <> fromResult.errors
 
   if Array.null errors then Right
-    { moduleName, body, includes: includeResult.values, dependencies: Array.nub fromResult.values }
+    { moduleName
+    , body
+    , includes: includeResult.values
+    , dependencies: fromResult.values # Array.nubByEq (eq `on` _.package)
+    }
   else Left errors
 
 neutralizeShebang :: String -> String
@@ -96,14 +100,15 @@ splitWhitespace value = value
   # String.split (String.Pattern " ")
   # Array.filter (not String.null)
 
-parsePackageImports :: Array String -> { values :: Array PackageName, errors :: Array String }
+parsePackageImports :: Array String -> { values :: Array { package :: PackageName, line :: Int }, errors :: Array String }
 parsePackageImports lines =
   Array.mapWithIndex parseLine lines # foldl combine { values: [], errors: [] }
   where
   parseLine index line = case parsePackageImportDirective line of
     Nothing -> { values: [], errors: [] }
     Just (Left err) -> { values: [], errors: [ lineError index err ] }
-    Just (Right packages) -> { values: packages, errors: [] }
+    Just (Right packages) ->
+      { values: packages <#> \package -> { package, line: index + 1 }, errors: [] }
 
   combine acc next = { values: acc.values <> next.values, errors: acc.errors <> next.errors }
 
